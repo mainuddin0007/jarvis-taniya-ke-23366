@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Taniya · Personal Voice & Phone Assistant (Jarvis)</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background: #0f172a; color: #f8fafc; display: flex; flex-direction: column; align-items: center; justify-content: space-between; height: 100vh; padding: 20px; overflow: hidden; }
+        .header { text-align: center; margin-top: 10px; }
+        .header h1 { font-size: 24px; color: #38bdf8; margin-bottom: 5px; }
+        .header p { font-size: 14px; color: #94a3b8; }
+        
+        .visualizer-container { display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 1; }
+        .mic-orb { width: 130px; height: 130px; border-radius: 50%; background: linear-gradient(135deg, #0ea5e9, #6366f1); display: flex; align-items: center; justify-content: center; box-shadow: 0 0 30px rgba(14, 165, 233, 0.4); transition: transform 0.3s ease; position: relative; cursor: pointer; }
+        .mic-orb.active { animation: pulse 1.5s infinite; background: linear-gradient(135deg, #22c55e, #10b981); box-shadow: 0 0 40px rgba(34, 197, 94, 0.6); }
+        @keyframes pulse { 0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.7); } 70% { transform: scale(1.08); box-shadow: 0 0 0 20px rgba(34, 197, 94, 0); } 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); } }
+        .mic-orb span { font-size: 45px; }
+        
+        .status-text { margin-top: 25px; font-size: 16px; color: #38bdf8; font-weight: 600; text-align: center; height: 30px; }
+        
+        .console-box { width: 100%; max-width: 400px; background: #1e293b; border-radius: 12px; padding: 15px; height: 140px; overflow-y: auto; border: 1px solid #334155; font-size: 13px; color: #cbd5e1; margin-bottom: 15px; box-shadow: inset 0 2px 4px rgba(0,0,0,0.3); }
+        .log-item { margin-bottom: 6px; border-bottom: 1px solid #273548; padding-bottom: 4px; }
+        
+        .btn-container { width: 100%; max-width: 400px; display: flex; gap: 10px; margin-bottom: 10px; }
+        .action-btn { flex: 1; background: #0ea5e9; color: white; border: none; padding: 12px; border-radius: 8px; font-size: 15px; font-weight: bold; cursor: pointer; transition: background 0.2s; box-shadow: 0 4px 6px rgba(0,0,0,0.2); }
+        .action-btn:active { background: #0284c7; transform: scale(0.98); }
+        .action-btn.stop { background: #ef4444; }
+        .action-btn.stop:active { background: #dc2626; }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1>Taniya · Jarvis Assistant</h1>
+        <p>মালিক: মাইনুদ্দিন বস (পশ্চিমবঙ্গ, India)</p>
+    </div>
+
+    <div class="visualizer-container">
+        <div class="mic-orb" id="micOrb" onclick="toggleTaniyaEngine()">
+            <span id="micIcon">🎙️</span>
+        </div>
+        <div class="status-text" id="statusText">সিস্টেম বন্ধ আছে। শুরু করতে স্পর্শ করুন।</div>
+    </div>
+
+    <div class="console-box" id="consoleBox">
+        <div class="log-item">[সিস্টেম] তানিয়া রেডি আছে।</div>
+    </div>
+
+    <div class="btn-container">
+        <button class="action-btn" id="startBtn" onclick="startTaniyaEngine()">স্টার্ট তানিয়া</button>
+        <button class="action-btn stop" onclick="stopTaniyaEngine()">বন্ধ করুন</button>
+    </div>
+
+    <script>
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        const micOrb = document.getElementById('micOrb');
+        const statusText = document.getElementById('statusText');
+        const consoleBox = document.getElementById('consoleBox');
+        const startBtn = document.getElementById('startBtn');
+
+        let recognition = null;
+        let isRunning = false;
+
+        function addLog(message) {
+            const time = new Date().toLocaleTimeString();
+            consoleBox.innerHTML += `<div class="log-item">[${time}] ${message}</div>`;
+            consoleBox.scrollTop = consoleBox.scrollHeight;
+        }
+
+        function speak(text) {
+            if ('speechSynthesis' in window) {
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = 'bn-IN';
+                window.speechSynthesis.speak(utterance);
+            }
+        }
+
+        if (!SpeechRecognition) {
+            alert("দুঃখিত বস! আপনার ব্রাউজারে Speech Recognition সাপোর্ট করে না।");
+            addLog("ত্রুটি: SpeechRecognition API আনসাপোর্টেড।");
+        } else {
+            recognition = new SpeechRecognition();
+            recognition.lang = 'bn-IN';
+            recognition.continuous = true;
+            recognition.interimResults = true;
+
+            recognition.onstart = () => {
+                isRunning = true;
+                micOrb.classList.add('active');
+                statusText.innerText = "তানিয়া শুনছে... (বলুন: 'তানিয়া' বা 'Jarvis')";
+                addLog("মাইক্রোফোন চালু হয়েছে। তানিয়া শুনছে।");
+            };
+
+            recognition.onresult = (event) => {
+                let transcript = '';
+                for (let i = event.resultIndex; i < event.results.length; ++i) {
+                    transcript += event.results[i][0].transcript;
+                }
+                
+                let cmd = transcript.trim().toLowerCase();
+                addLog(`শোনা গেছে: "${cmd}"`);
+
+                // ওয়াকে ওয়ার্ড ডিটেকশন ও কমান্ড হ্যান্ডলিং
+                if (cmd.includes('তানিয়া') || cmd.includes('tania') || cmd.includes('jarvis')) {
+                    speak("হ্যাঁ বস মাইনুদ্দিন, বলুন কী করতে হবে?");
+                    addLog("ওয়াকে-ওয়ার্ড ডিটেক্টেড!");
+                }
+                else if (cmd.includes('টর্চ অন করো') || cmd.includes('torch on')) {
+                    speak("টর্চ অন করা হচ্ছে বস।");
+                    addLog("অ্যাকশন: টর্চ অন কমান্ড কার্যকর।");
+                    // এখানে টর্চ API বা লজিক ট্রিগার হতে পারে
+                }
+                else if (cmd.includes('কল করো') || cmd.includes('call')) {
+                    speak("কাকে কল করব বস?");
+                    addLog("অ্যাকশন: ফোন কল রিকোয়েস্ট।");
+                    window.location.href = `tel:`;
+                }
+                else if (cmd.includes('সময় কত') || cmd.includes('time')) {
+                    const now = new Date().toLocaleTimeString();
+                    speak(`এখন সময় হলো ${now}`);
+                    addLog(`সময় বলা হলো: ${now}`);
+                }
+            };
+
+            recognition.onerror = (event) => {
+                addLog(`ভয়েস এরর: ${event.error}`);
+            };
+
+            recognition.onend = () => {
+                if (isRunning) {
+                    try {
+                        recognition.start();
+                        addLog("অটো-রিস্টার্ট: তানিয়া আবার লিসেনিং মোডে গেল।");
+                    } catch (e) {
+                        addLog("অটো-রিস্টার্ট ফেইল করেছে।");
+                    }
+                } else {
+                    micOrb.classList.remove('active');
+                    statusText.innerText = "সিস্টেম বন্ধ আছে।";
+                    addLog("তানিয়া লিসেনিং বন্ধ।");
+                }
+            };
+        }
+
+        function startTaniyaEngine() {
+            if (!recognition) {
+                alert("ব্রাউজার সাপোর্ট নেই!");
+                return;
+            }
+            navigator.mediaDevices.getUserMedia({ audio: true })
+                .then(() => {
+                    try {
+                        recognition.start();
+                        speak("তানিয়া সিস্টেম অ্যাক্টিভ হয়ে গেছে বস।");
+                    } catch(e) {
+                        addLog("ইঞ্জিন ইতিমধ্যেই রানিং আছে।");
+                    }
+                })
+                .catch(err => {
+                    alert("মাইক্রোফোন পারমিশন দিন বস, নইলে তানিয়া শুনতে পাবে না!");
+                    addLog("পারমিশন ডিনাইড!");
+                });
+        }
+
+        function stopTaniyaEngine() {
+            isRunning = false;
+            if (recognition) {
+                try {
+                    recognition.stop();
+                } catch(e) {}
+            }
+            micOrb.classList.remove('active');
+            statusText.innerText = "সিস্টেম বন্ধ করা হয়েছে।";
+            speak("তানিয়া অফ করা হলো বস।");
+            addLog("সিস্টেম ম্যানুয়ালি বন্ধ করা হয়েছে।");
+        }
+
+        function toggleTaniyaEngine() {
+            if (!isRunning) {
+                startTaniyaEngine();
+            } else {
+                stopTaniyaEngine();
+            }
+        }
+    </script>
+</body>
+</html>
